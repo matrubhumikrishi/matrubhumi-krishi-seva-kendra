@@ -3,7 +3,7 @@
 <style>
 :root{--g:#176b3a;--d:#104d2b}*{box-sizing:border-box}body{margin:0;background:#f3f7f4;color:#203128;font:16px Arial,system-ui}.wrap{max-width:820px;margin:40px auto;padding:20px}.panel{background:#fff;border:1px solid #e1eae3;border-radius:16px;padding:26px;box-shadow:0 8px 30px #1232}h1,h2{color:var(--d)}label{display:block;font-weight:700;margin:18px 0 6px}input,textarea{width:100%;padding:12px;border:1px solid #bdcfc1;border-radius:8px;font:inherit}textarea{min-height:90px;resize:vertical}button{background:var(--g);color:#fff;border:0;border-radius:8px;padding:12px 18px;font-weight:700;cursor:pointer;margin:12px 8px 0 0}button.secondary{background:#53665a}.hidden{display:none}.status{padding:12px;background:#edf5ef;border-radius:8px;margin:12px 0;white-space:pre-wrap}.hint{color:#58685e;font-size:14px;line-height:1.5}a{color:var(--g)}
 </style></head><body><main class="wrap"><div class="panel">
-<h1>🌱 Website Admin / वेबसाइट व्यवस्थापन</h1><p class="hint">Sign in with the admin email and password created in your Supabase project. This dashboard edits text shown on the public website.</p>
+<h1>🌱 Website Admin / वेबसाइट व्यवस्थापन</h1><p class="hint">Sign in with the admin email and password created in your Supabase project. This dashboard edits website text and uploads category photos.</p>
 <section id="login"><h2>Admin Login</h2><label>Email</label><input id="email" type="email" autocomplete="username" placeholder="Your admin email"><label>Password</label><input id="password" type="password" autocomplete="current-password" placeholder="Your password"><button id="loginBtn">Sign in</button></section>
 <section id="editor" class="hidden"><div class="status" id="signedIn"></div><h2>Edit website content / वेबसाइट मजकूर बदला</h2>
 <label>Hero heading (English)</label><input id="hero_title_en">
@@ -12,7 +12,7 @@
 <label>Welcome heading</label><input id="welcome_title">
 <label>Welcome description (English + Marathi)</label><textarea id="welcome_text"></textarea>
 <label>Products introduction (English + Marathi)</label><textarea id="products_intro"></textarea>
-<button id="saveBtn">Save changes / बदल जतन करा</button><button class="secondary" id="logoutBtn">Sign out</button><p class="hint">Changes are saved to Supabase. Refresh the public website to see them.</p></section>
+<button id="saveBtn">Save text changes / मजकूर जतन करा</button><h2>Category photos / विभागांचे फोटो</h2><p class="hint">Choose a photo for each category, then click Upload. JPG, PNG and WebP images are supported (maximum 5 MB each).</p><div id="photoFields"></div><button class="secondary" id="logoutBtn">Sign out</button><p class="hint">Text and photo changes are saved to Supabase. Refresh the public website to see them.</p></section>
 <div id="status" class="status" role="status">Connecting…</div>
 <p class="hint"><a href="./">← Back to public website</a></p>
 </div></main>
@@ -22,7 +22,9 @@ const SUPABASE_URL="https://ffgedileutihlmikmayi.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY="sb_publishable_tqyx43xvxfGLtM5-ZNaLGw_d8CMZPUC";
 const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
 const fields=["hero_title_en","hero_text_en","hero_text_mr","welcome_title","welcome_text","products_intro"];
+const categories=[{key:"seeds",label:"Seeds / बियाणे"},{key:"fertilizers",label:"Fertilizers / खते"},{key:"crop_care",label:"Crop Care / पीक संरक्षण"},{key:"farmer_support",label:"Farmer Support / शेतकरी मार्गदर्शन"}];
 const $=id=>document.getElementById(id);
+$("photoFields").innerHTML=categories.map(c=>"<div class=\"tile\" style=\"border:1px solid #dce8df;border-radius:10px;padding:14px;margin:12px 0\"><label>"+c.label+"</label><input type=\"file\" id=\"file_"+c.key+"\" accept=\"image/jpeg,image/png,image/webp\"><button type=\"button\" data-upload=\""+c.key+"\">Upload photo / फोटो अपलोड करा</button><div class=\"hint\" id=\"photo_status_"+c.key+"\">No new upload selected.</div></div>").join("");
 function message(s){$("status").textContent=s}
 async function loadContent(){
  const {data,error}=await db.from("site_content").select("content_key,content_value").in("content_key",fields);
@@ -35,6 +37,7 @@ async function showSession(session){
 }
 $("loginBtn").onclick=async()=>{message("Signing in…");const {data,error}=await db.auth.signInWithPassword({email:$("email").value,password:$("password").value});if(error){message(error.message);return}await showSession(data.session)};
 $("saveBtn").onclick=async()=>{message("Saving…");const rows=fields.map(content_key=>({content_key,content_value:$(content_key).value,updated_at:new Date().toISOString()}));const {error}=await db.from("site_content").upsert(rows,{onConflict:"content_key"});message(error?"Save failed: "+error.message:"Saved successfully! Refresh the public website to view your changes.");};
+document.addEventListener("click",async event=>{const key=event.target.dataset.upload;if(!key)return;const file=$("file_"+key).files[0];const status=$("photo_status_"+key);if(!file){status.textContent="Please choose an image first.";return}if(file.size>5*1024*1024){status.textContent="Image is larger than 5 MB. Please choose a smaller image.";return}if(!["image/jpeg","image/png","image/webp"].includes(file.type)){status.textContent="Please choose a JPG, PNG or WebP image.";return}status.textContent="Uploading…";const ext=file.name.split(".").pop().toLowerCase().replace(/[^a-z0-9]/g,"")||"jpg";const path=key+"/"+Date.now()+"."+ext;const {error:uploadError}=await db.storage.from("category-photos").upload(path,file,{cacheControl:"3600",upsert:true,contentType:file.type});if(uploadError){status.textContent="Upload failed: "+uploadError.message;return}const {data:urlData}=db.storage.from("category-photos").getPublicUrl(path);const {error:saveError}=await db.from("site_content").upsert({content_key:"category_"+key+"_image",content_value:urlData.publicUrl,updated_at:new Date().toISOString()},{onConflict:"content_key"});status.textContent=saveError?"Photo uploaded but saving its website link failed: "+saveError.message:"Photo uploaded and saved! Refresh the public website.";});
 $("logoutBtn").onclick=async()=>{await db.auth.signOut();await showSession(null);message("Signed out.")};
 db.auth.getSession().then(({data})=>showSession(data.session));
 </script></body></html>
